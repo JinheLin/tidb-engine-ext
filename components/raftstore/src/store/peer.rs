@@ -3773,7 +3773,10 @@ where
             let reader = meta.readers.get_mut(&self.region_id).unwrap();
             self.maybe_update_read_progress(reader, progress);
         }
-        has_ready
+        // Ready and LightReady both limit committed entries by size. Applying one
+        // batch can leave another page to dispatch even without new Raft messages
+        // or persistence callbacks, particularly when the follower is hibernating.
+        has_ready || self.raft_group.has_ready()
     }
 
     pub fn post_split(&mut self) {

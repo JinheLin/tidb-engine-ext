@@ -89,7 +89,7 @@ use crate::{
         metrics::*,
         msg::{Callback, CampaignType, ExtCallback, InspectedRaftMessage},
         peer::{ConsistencyState, Peer, PersistSnapshotResult, StaleState, TransferLeaderContext},
-        region_meta::RegionMeta,
+        region_meta::{ApplyDiagnostics, RegionMeta},
         snapshot_backup::{AbortReason, SnapshotBrState, SnapshotBrWaitApplyRequest},
         transport::Transport,
         unsafe_recovery::{
@@ -1253,14 +1253,27 @@ where
                 if store.is_applying_snapshot() {
                     local_state.set_state(PeerState::Applying);
                 }
-                cb(RegionMeta::new(
+                let mut meta = RegionMeta::new(
                     &local_state,
                     store.apply_state(),
                     self.fsm.hibernate_state.group_state(),
                     peer.raft_group.status(),
                     peer.raft_group.raft.raft_log.last_index(),
                     peer.raft_group.raft.raft_log.persisted,
-                ))
+                );
+                // Sample the pipeline from the peer's own FSM thread. No new
+                // apply task is scheduled and no Ready is consumed here.
+                meta.apply_diagnostics = Some(ApplyDiagnostics {
+                    last_applying_index: peer.last_applying_idx,
+                    fsm_has_ready: self.fsm.has_ready,
+                    raw_node_has_ready: peer.raft_group.has_ready(),
+                    raft_tick_scheduled: self.fsm.tick_registry[PeerTick::Raft as usize],
+                    stopped: self.fsm.stopped,
+                    pending_remove: peer.pending_remove,
+                    wait_data: peer.wait_data,
+                    pending_snapshot: peer.has_pending_snapshot(),
+                });
+                cb(meta)
             }
             CasualMessage::QueryRegionLeaderResp { region, leader } => {
                 // the leader already updated

@@ -238,8 +238,22 @@ pub struct RegionLocalState {
     pub tablet_index: u64,
 }
 
-/// A serializeable struct that exposes the internal debug information of a
-/// peer. TODO: make protobuf generated code derive serde directly.
+/// Pipeline state sampled by the existing /region/{id} status endpoint.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyDiagnostics {
+    /// Highest index already sent to the apply worker.
+    pub last_applying_index: u64,
+    /// Whether the FSM will call collect_ready on its next poll.
+    pub fsm_has_ready: bool,
+    /// Whether RawNode itself has work, independently of the FSM gate.
+    pub raw_node_has_ready: bool,
+    pub raft_tick_scheduled: bool,
+    pub stopped: bool,
+    pub pending_remove: bool,
+    pub wait_data: bool,
+    pub pending_snapshot: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegionMeta {
     pub group_state: GroupState,
@@ -247,6 +261,8 @@ pub struct RegionMeta {
     pub raft_apply: RaftApplyState,
     pub region_state: RegionLocalState,
     pub bucket_keys: Vec<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply_diagnostics: Option<ApplyDiagnostics>,
 }
 
 impl RegionMeta {
@@ -310,6 +326,7 @@ impl RegionMeta {
                 tablet_index: local_state.get_tablet_index(),
             },
             bucket_keys: vec![],
+            apply_diagnostics: None,
         }
     }
 }
